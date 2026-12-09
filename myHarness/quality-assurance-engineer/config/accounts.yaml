@@ -1,0 +1,288 @@
+# 账号注册表
+# 维护者: QA团队
+# 最后更新: 2026-07-28
+# 用途: 统一管理 IMS 平台所有系统端类型和角色的账号凭证
+#
+# 数据来源:
+#   - SIT环境测试账号清单.xlsx
+#   - UAT环境测试账号清单.xlsx
+#   - 模拟生产环境测试账号清单.xlsx
+#
+# ⚠️ 实际密码通过环境变量注入，此文件仅定义账号标识和环境变量映射关系
+# ⚠️ 绝不在此文件中写入真实密码（下方 note 仅用于文档说明，非运行时读取）
+#
+# 使用方式:
+#   sys.path.insert(0, '.claude/')
+#   from claude_tests import get_config
+#   config = get_config()
+#   username, password = config.get_credential("pc")  # 从环境变量读取
+
+# =============================================================================
+# 账号体系
+# =============================================================================
+# IMS 平台是三端系统（PC / PAD / PDA），每端有独立的 URL 入口。
+# 所有端共用同一套账号密码，通过环境变量注入。
+# 此外还有 M2M（机器对机器）通信账号用于外部系统回调。
+# =============================================================================
+
+accounts:
+
+  # ===========================================================================
+  # PC — Web 业务操作终端
+  # 用途: IMS 主界面，日常业务操作（销售/采购/生产/仓库/质检等）
+  # 特点: sit/uat 环境有企业选择器，客户环境无
+  # 认证: POST /api/ims-auth/auth/login (密码明文)
+  # ===========================================================================
+  pc:
+    description: "PC Web 业务操作终端 — IMS 主界面"
+    auth_endpoints:
+      - path: "/api/ims-auth/auth/login"
+        password_format: "plain"
+        token_header: "Authorization: Bearer {token}"
+    environments:
+
+      # SIT 标准测试环境 — 有企业选择器，13个企业统一 admin/fuly2660
+      sit:
+        username_env: SIT_USERNAME
+        password_env: SIT_PASSWORD
+        has_enterprise_selector: true
+        default_enterprise: "最佳智造"
+        enterprises:
+          - 最佳智造
+          - 千虹_测试
+          - 凯奥尼_测试
+          - 合泰_测试
+          - 荆门鹰美_测试
+          - 安吉纳_测试
+          - 红动_测试
+          - 太平鸟工厂
+          - 越南鹰美_测试
+          - 菲律宾飞雁_测试
+          - 裕美印尼_测试
+          - 申洲申泽_测试
+          - 实验室
+
+      # UAT 验收环境 — 有企业选择器，最佳智造独立密码(qwe123)，其余 fuly2660
+      uat:
+        username_env: UAT_USERNAME
+        password_env: UAT_PASSWORD
+        has_enterprise_selector: true
+        default_enterprise: "最佳智造"
+        enterprises:
+          - 最佳智造
+          - xinji_uat
+          - 安吉纳_验收
+          - 裕美印尼_uat
+          - 红动_验收
+          - 太平鸟_验收
+        # 企业差异化凭证（仅最佳智造有独立密码）
+        enterprise_credentials:
+          最佳智造:
+            username_env: UAT_BEST_MAKER_USERNAME
+            password_env: UAT_BEST_MAKER_PASSWORD
+            note: "最佳智造 UAT 环境使用独立密码(qwe123)"
+
+      # --- 客户模拟生产环境 — 无企业选择器，一对一 ---
+
+      xinji:
+        username_env: XINJI_USERNAME
+        password_env: XINJI_PASSWORD
+        has_enterprise_selector: false
+        customer: "新基服饰"
+        note: "用户名 666888（非 admin），密码 ta3737"
+
+      jingmen:
+        username_env: JINGMEN_USERNAME
+        password_env: JINGMEN_PASSWORD
+        has_enterprise_selector: false
+        customer: "荆门-鹰美服饰"
+        note: "用户名 admin，密码 ym5579"
+
+      ajn:
+        username_env: AJN_USERNAME
+        password_env: AJN_PASSWORD
+        has_enterprise_selector: false
+        customer: "安吉纳服饰"
+        note: "用户名 admin，密码 oglla6888"
+
+      kan:
+        username_env: KAN_USERNAME
+        password_env: KAN_PASSWORD
+        has_enterprise_selector: false
+        customer: "凯奥尼"
+        note: "用户名 admin，密码 fuly2660"
+
+      hetai:
+        username_env: HETAI_USERNAME
+        password_env: HETAI_PASSWORD
+        has_enterprise_selector: false
+        customer: "合泰"
+        note: "用户名 admin，密码 fuly2660"
+        login_path: "/#/login"
+
+  # ===========================================================================
+  # PAD — 平板终端
+  # 用途: 产线看板、工位操作台、吊挂系统监控
+  # 端口: SIT=81, UAT=81, 模拟生产=8181
+  # 认证: POST /api/ims-auth/auth/login-pad (密码MD5) 或 loginByPadAndCard (需cardCode)
+  # ===========================================================================
+  pad:
+    description: "PAD 平板终端 — 产线看板/工位操作台"
+    auth_endpoints:
+      - path: "/api/ims-auth/auth/login-pad"
+        password_format: "md5"
+        token_header: "Authorization: Bearer {token}"
+      - path: "/api/ims-auth/auth/loginByPadAndCard"
+        password_format: "plain"
+        requires_card_code: true
+        token_header: "Authorization: Bearer {token}"
+    environments:
+      sit:
+        username_env: SIT_USERNAME
+        password_env: SIT_PASSWORD
+        has_enterprise_selector: true
+        default_enterprise: "最佳智造"
+        enterprises:
+          - 最佳智造
+          - 安吉纳_测试
+          - 红动_测试
+
+      uat:
+        username_env: UAT_USERNAME
+        password_env: UAT_PASSWORD
+        has_enterprise_selector: true
+        default_enterprise: "最佳智造"
+        enterprises:
+          - 最佳智造
+          - 安吉纳_验收
+          - 红动_验收
+        enterprise_credentials:
+          最佳智造:
+            username_env: UAT_BEST_MAKER_USERNAME
+            password_env: UAT_BEST_MAKER_PASSWORD
+
+      xinji:
+        username_env: XINJI_USERNAME
+        password_env: XINJI_PASSWORD
+        has_enterprise_selector: false
+        customer: "新基服饰"
+
+      jingmen:
+        username_env: JINGMEN_USERNAME
+        password_env: JINGMEN_PASSWORD
+        has_enterprise_selector: false
+        customer: "荆门-鹰美服饰"
+
+      ajn:
+        username_env: AJN_USERNAME
+        password_env: AJN_PASSWORD
+        has_enterprise_selector: false
+        customer: "安吉纳服饰"
+
+      kan:
+        username_env: KAN_USERNAME
+        password_env: KAN_PASSWORD
+        has_enterprise_selector: false
+        customer: "凯奥尼"
+
+      hetai:
+        username_env: HETAI_USERNAME
+        password_env: HETAI_PASSWORD
+        has_enterprise_selector: false
+        customer: "合泰"
+
+  # ===========================================================================
+  # PDA — 手持终端
+  # 用途: 仓库扫码入库/出库、生产工位报工、质检扫码
+  # 端口: SIT=84, UAT=84, 模拟生产=84
+  # 认证: 同 PC 端 POST /api/ims-auth/auth/login (密码明文)
+  # ===========================================================================
+  pda:
+    description: "PDA 手持终端 — 仓库/生产扫码操作"
+    auth_endpoints:
+      - path: "/api/ims-auth/auth/login"
+        password_format: "plain"
+        token_header: "Authorization: Bearer {token}"
+    environments:
+      sit:
+        username_env: SIT_USERNAME
+        password_env: SIT_PASSWORD
+        has_enterprise_selector: true
+        default_enterprise: "最佳智造"
+        enterprises:
+          - 最佳智造
+          - 千虹_测试
+          - 凯奥尼_测试
+          - 合泰_测试
+          - 荆门鹰美_测试
+          - 安吉纳_测试
+          - 红动_测试
+          - 太平鸟工厂
+          - 越南鹰美_测试
+          - 菲律宾飞雁_测试
+          - 裕美印尼_测试
+          - 申洲申泽_测试
+
+      uat:
+        username_env: UAT_USERNAME
+        password_env: UAT_PASSWORD
+        has_enterprise_selector: true
+        default_enterprise: "最佳智造"
+        enterprises:
+          - 最佳智造
+          - xinji_uat
+          - 安吉纳_验收
+          - 裕美印尼_uat
+          - 红动_验收
+          - 太平鸟_验收
+        enterprise_credentials:
+          最佳智造:
+            username_env: UAT_BEST_MAKER_USERNAME
+            password_env: UAT_BEST_MAKER_PASSWORD
+
+      xinji:
+        username_env: XINJI_USERNAME
+        password_env: XINJI_PASSWORD
+        has_enterprise_selector: false
+        customer: "新基服饰"
+
+      jingmen:
+        username_env: JINGMEN_USERNAME
+        password_env: JINGMEN_PASSWORD
+        has_enterprise_selector: false
+        customer: "荆门-鹰美服饰"
+
+      ajn:
+        username_env: AJN_USERNAME
+        password_env: AJN_PASSWORD
+        has_enterprise_selector: false
+        customer: "安吉纳服饰"
+
+      kan:
+        username_env: KAN_USERNAME
+        password_env: KAN_PASSWORD
+        has_enterprise_selector: false
+        customer: "凯奥尼"
+
+      hetai:
+        username_env: HETAI_USERNAME
+        password_env: HETAI_PASSWORD
+        has_enterprise_selector: false
+        customer: "合泰"
+
+# =============================================================================
+# 默认策略
+# =============================================================================
+strategy:
+  # 默认使用的终端类型
+  default_type: pc
+
+  # 各环境默认终端类型
+  env_defaults:
+    sit: pc
+    uat: pc
+    xinji: pc
+    jingmen: pc
+    ajn: pc
+    kan: pc
+    hetai: pc

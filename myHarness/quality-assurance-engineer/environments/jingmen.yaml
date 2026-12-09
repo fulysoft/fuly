@@ -1,0 +1,50 @@
+# 荆门鹰美客户环境
+# 维护者: QA团队
+# 最后更新: 2026-07-28
+# 用途: 荆门鹰美客户生产环境模拟
+# 数据来源: 模拟生产环境测试账号清单.xlsx
+
+key: jingmen
+description: "荆门鹰美客户环境 — 生产环境模拟"
+type: customer
+customer: "荆门-鹰美服饰"
+url: "http://bak.jmym.dtsimple.pro"
+
+credentials:
+  username_env: JINGMEN_USERNAME
+  password_env: JINGMEN_PASSWORD
+  note: "荆门鹰美独立凭证: 用户名 admin / 密码 ym5579，通过环境变量注入"
+
+# --- 多终端 URL ---
+terminals:
+  PC:
+    url: "http://bak.jmym.dtsimple.pro/"
+    description: "PC Web 业务终端"
+  PAD:
+    url: "http://bak.ymjm.dtsimple.pro:8181/"
+    description: "平板终端"
+    note: "PAD 域名与 PC 不同: bak.ymjm (非 bak.jmym)"
+  PDA:
+    url: "http://bak.ymjm.dtsimple.pro:84"
+    description: "PDA 手持终端"
+    note: "PDA 域名与 PC 不同: bak.ymjm (非 bak.jmym)"
+
+ui:
+  login:
+    username_selector: "#form_item_username"
+    password_selector: "#form_item_password"
+    submit_selector: ".ant-btn-primary"
+    has_enterprise_selector: false
+    flow: "username → password → click login"
+  sidebar:
+    module_selector: ".mts-layout-mix-sider-module__item"
+    module_names: {}
+    expand_trigger: ".menu-trigger"
+    submenu_selector: null
+  page_title_format: "首页 - fuly智能制造协同平台"
+
+url_patterns: {}
+features:
+  has_third_menu: false
+  has_dashboard_cards: false
+  module_name_format: ""

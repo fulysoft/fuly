@@ -1,0 +1,210 @@
+# 调试知识库 — 症状→根因→修复 快速索引
+# 维护者: QA团队
+# 创建日期: 2026-08-05
+# 用途: 将测试执行中反复出现的调试问题固化为可查可复用的知识条目
+#       每次调试成功后将"症状→根因→修复"追加到本文档
+#
+# 使用方式:
+#   Step 4 预执行烟雾测试阶段 → 遇到问题先查本 playbook
+#   Step 5/6 测试执行中遇到异常 → 按症状关键词检索本文件
+#   新问题解决后 → 追加一条 playbook 条目
+#
+# 数据来源:
+#   - IMS 3.3.3 测试流程验证分析报告 (2026-07-31)
+#   - REQ 3956/3968/4074 各需求 issues-and-solutions 记录
+
+# =============================================================================
+# Playbook 条目
+# =============================================================================
+playbook:
+
+  # ===========================================================================
+  # Playwright 页面加载
+  # ===========================================================================
+  - id: DEBUG-001
+    symptom: "page.goto() 超时 30s+，但浏览器中页面实际已渲染完成"
+    root_cause: "SPA 单页应用使用 waitUntil='networkidle' 等待，后台持续有请求（MP3 音频、WebSocket 心跳、埋点上报）导致永远达不到 networkidle 状态"
+    fix: |
+      1. 将 page.goto() 的 wait_until 从 'networkidle' 改为 'domcontentloaded'
+      2. 在 goto 之后显式 wait_for_selector(关键元素) 确保主要内容渲染完成
+      3. 对于 IMS 页面，关键元素通常为侧边栏菜单或主内容区域
+    code_fix: |
+      # 修复前
+      page.goto(url, wait_until='networkidle')  # 可能永远等不到
+      # 修复后
+      page.goto(url, wait_until='domcontentloaded')
+      page.wait_for_selector('.main-content', timeout=10000)
+    applies_to: ["Step 6", "Playwright E2E", "SPA 页面"]
+    discovered_in: "REQ 3956, REQ 4074"
+    date: "2026-07-28"
+
+  # ===========================================================================
+  # IMS 认证 — 标准路径不可用
+  # ===========================================================================
+  - id: DEBUG-002
+    symptom: "所有标准 REST 登录路径返回 404（/api/v1/auth/login、/api/login、/api/blade-auth/oauth/token）"
+    root_cause: "IMS 平台使用自定义认证端点，路径格式为 /api/ims-auth/auth/login-{terminal}，非标准 RESTful 路径，后端技术文档未记录认证方式"
+    fix: |
+      1. 不要盲猜路径，优先使用 Playwright 抓包（打开浏览器 DevTools → Network → 过滤 login）
+      2. 或运行认证探测脚本: python .claude/scripts/auth_probe.py --env {env} --terminal {terminal}
+      3. 已知可用端点见下方 known_endpoints
+    known_endpoints:
+      - "POST /api/ims-auth/auth/login          → PC/PDA 端，密码明文"
+      - "POST /api/ims-auth/auth/login-pad      → PAD 端，密码需 MD5 加密"
+      - "POST /api/ims-auth/auth/loginByPadAndCard → PAD+卡号登录，需 cardCode"
+    applies_to: ["Step 5", "API 认证", "Step 4 环境配置"]
+    discovered_in: "REQ 3968"
+    date: "2026-07-28"
+
+  # ===========================================================================
+  # Ant Design 定制选择器
+  # ===========================================================================
+  - id: DEBUG-003
+    symptom: "Playwright 使用 .ant-btn-primary 无法匹配到按钮元素，或匹配到了错误的弹窗内按钮"
+    root_cause: "IMS 平台定制了 Ant Design 组件库的前缀（mts- 替代 ant-），官方 CSS 类名不适用。同时页面可能有多个可见/不可见的同名按钮"
+    fix: |
+      1. 使用定制前缀: button.mts-btn-primary 替代 .ant-btn-primary
+      2. 多按钮匹配时遍历 button:visible + 文本内容精确匹配
+      3. 优先使用 getByRole('button', { name: '查询' }) 语义选择器
+    code_fix: |
+      # 修复前
+      page.click('.ant-btn-primary')  # 在 IMS 中不可用
+      # 修复后
+      page.getByRole('button', { name: '查询' }).click()
+      # 或
+      page.locator('button.mts-btn-primary').filter(has_text='查询').click()
+    applies_to: ["Step 6", "Playwright 选择器", "IMS UI"]
+    discovered_in: "REQ 3956"
+    date: "2026-07-28"
+
+  # ===========================================================================
+  # 环境变量缺失
+  # ===========================================================================
+  - id: DEBUG-004
+    symptom: "pytest 启动时报 KeyError 或认证失败: 'SIT_USERNAME' / 'SIT_PASSWORD'"
+    root_cause: ".env 文件缺失，或环境变量名与代码中引用不一致（前缀混乱: SIT_ vs IMS_ vs TEST_）"
+    fix: |
+      1. 检查 accounts.yaml 中当前终端/环境的 username_env / password_env 字段
+      2. 确认 .env 文件中存在对应的环境变量
+      3. 统一使用 accounts.yaml 中定义的标准变量名
+    check_command: |
+      # 验证凭证环境变量是否已设置（不暴露值）
+      python -c "import os; print('SIT_USERNAME:', 'SET' if os.getenv('SIT_USERNAME') else 'MISSING')"
+    applies_to: ["Step 4", "Step 5", "环境配置"]
+    discovered_in: "REQ 4074"
+    date: "2026-07-22"
+
+  # ===========================================================================
+  # pytest 插件缺失
+  # ===========================================================================
+  - id: DEBUG-005
+    symptom: "pytest: error: unrecognized arguments: '--timeout=60'"
+    root_cause: "pytest-timeout 插件未安装在当前 Python 环境中"
+    fix: |
+      1. pip install pytest-timeout
+      2. 或从 pytest.ini / pyproject.toml 中移除 --timeout 参数
+      3. 长期方案: pip install -r requirements-dev.txt
+    prevention: "Step 4 健康检查执行 pytest --collect-only 可在测试前发现插件缺失"
+    applies_to: ["Step 6", "pytest 配置"]
+    discovered_in: "REQ 4074"
+    date: "2026-07-27"
+
+  # ===========================================================================
+  # conftest 跨目录导入失败
+  # ===========================================================================
+  - id: DEBUG-006
+    symptom: "ModuleNotFoundError: No module named 'PmsMock' / 'utils' / 'claude_tests'"
+    root_cause: "跨目录 Python import 路径不正确。pytest 运行时的工作目录与预期不一致，相对导入 (from .. import) 不可靠"
+    fix: |
+      1. 在 conftest.py 顶部强制使用 sys.path.insert(0, ...) 添加项目根目录
+      2. 如果共享模块路径复杂，考虑将类内联到当前模块
+      3. 标准模式: sys.path.insert(0, str(Path(__file__).resolve().parent.parent / '.claude'))
+    code_fix: |
+      import sys
+      from pathlib import Path
+      sys.path.insert(0, str(Path(__file__).resolve().parent.parent / '.claude'))
+      from claude_tests import get_config, BaseAPIClient
+    applies_to: ["Step 5", "Step 6", "conftest.py"]
+    discovered_in: "REQ 4074"
+    date: "2026-07-27"
+
+  # ===========================================================================
+  # SPA Hash 路由 404
+  # ===========================================================================
+  - id: DEBUG-007
+    symptom: "手动拼接的页面 URL 返回 404，但通过 UI 导航可以正常访问"
+    root_cause: "IMS 使用 Hash 路由（/#/module/page）而非 History 路由（/module/page）。URL 中缺少 # 符号导致请求被发送到服务端而非前端路由"
+    fix: |
+      1. 确认 URL 中的 # 位置正确: http://host/#/module/page
+      2. 从 environments/{key}.yaml 的 url_patterns 获取正确的路由格式
+      3. 导航类测试优先通过 UI 点击（侧边栏菜单）而非直接 goto URL
+    applies_to: ["Step 6", "Playwright", "IMS 路由"]
+    discovered_in: "REQ 3968"
+    date: "2026-07-29"
+
+  # ===========================================================================
+  # PAD 密码 MD5 加密
+  # ===========================================================================
+  - id: DEBUG-008
+    symptom: "PAD 端登录返回 '用户名或密码错误'，但同样的凭证在 PC 端可以正常登录"
+    root_cause: "PAD 端认证端点 (login-pad) 要求密码先进行 MD5 加密后提交，而 PC 端使用明文密码"
+    fix: |
+      1. 在 API 调用或 Playwright 脚本中，对密码进行 MD5 加密后提交
+      2. Python: hashlib.md5(password.encode()).hexdigest()
+      3. 参考 accounts.yaml 中对应终端的 auth_endpoints.password_format 字段
+    code_fix: |
+      import hashlib
+      password_md5 = hashlib.md5(password.encode()).hexdigest()
+      response = client.post('/api/ims-auth/auth/login-pad', json={
+          'username': username,
+          'password': password_md5
+      })
+    applies_to: ["Step 5", "Step 6", "PAD 认证"]
+    discovered_in: "REQ 3968"
+    date: "2026-07-28"
+
+  # ===========================================================================
+  # 企业选择器 — 登录后操作失败
+  # ===========================================================================
+  - id: DEBUG-009
+    symptom: "登录成功但 API 调用返回空数据或 '企业未选择' 错误"
+    root_cause: "SIT/UAT 环境有企业选择器，登录后需要选择目标企业才能正常操作。直接调用 API 时缺少企业上下文"
+    fix: |
+      1. Playwright: 登录后自动点击目标企业 → 确认
+      2. API: 在 Header 中添加企业标识（如 X-Enterprise-Id）
+      3. accounts.yaml 中配置了各环境的企业列表和默认企业
+    code_fix: |
+      # Playwright — 选择企业后继续
+      page.click(f'text={enterprise_name}')
+      page.click('button:has-text("确认")')
+    applies_to: ["Step 5", "Step 6", "认证流程"]
+    discovered_in: "REQ 3968"
+    date: "2026-07-29"
+
+# =============================================================================
+# 统计与度量
+# =============================================================================
+stats:
+  total_entries: 9
+  most_common_category: "认证与登录 (DEBUG-002, DEBUG-004, DEBUG-008, DEBUG-009)"
+  categories:
+    页面加载: ["DEBUG-001"]
+    认证与登录: ["DEBUG-002", "DEBUG-004", "DEBUG-008", "DEBUG-009"]
+    UI选择器: ["DEBUG-003"]
+    pytest环境: ["DEBUG-005", "DEBUG-006"]
+    SPA路由: ["DEBUG-007"]
+
+# =============================================================================
+# 维护规则
+# =============================================================================
+maintenance:
+  # 新条目追加规范
+  add_rule:
+    format: "按编号递增，追加到 playbook 列表末尾"
+    fields_required: ["id", "symptom", "root_cause", "fix", "applies_to", "discovered_in", "date"]
+    fields_optional: ["code_fix", "known_endpoints", "check_command", "prevention"]
+
+  # 定期审查
+  review:
+    frequency: "每完成 3 个需求的测试后"
+    action: "检查条目是否仍然有效，合并重复项，更新 fix 方案"

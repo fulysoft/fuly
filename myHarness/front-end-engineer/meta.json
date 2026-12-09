@@ -1,0 +1,29 @@
+{
+  "name": "前端工程师",
+  "nameEn": "front-end-engineer",
+  "version": "1.0.0",
+  "description": "负责前端架构设计、页面开发、组件封装和性能优化",
+  "platforms": ["claude-code", "codex"],
+  "initWorkflow": {
+    "commonEntry": "../init-workflow/master.md",
+    "roleEntry": "master.md",
+    "commonPrePhases": [
+      "../init-workflow/phase0-mcp-check.md",
+      "../init-workflow/phase2-zentao-setup.md",
+      "../init-workflow/phase3-knowledge-setup.md",
+      "../init-workflow/phase4-gitlab-setup.md",
+      "../init-workflow/phase5-lowcode-setup.md"
+    ],
+    "commonPostPhases": [
+      "../init-workflow/phase5-cleanup.md"
+    ],
+    "rolePhases": [
+      "init-workflow/phase1-confirm.md",
+      "init-workflow/phase2-scan.md",
+      "init-workflow/phase3-generate.md"
+    ],
+    "updateHarnessPrePhases": [
+      "../init-workflow/phase0-mcp-check.md"
+    ]
+  }
+}

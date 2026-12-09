@@ -1,0 +1,130 @@
+# API 调用规约
+# 维护者: QA团队
+# 最后更新: 2026-07-28
+# 用途: 定义所有 API 测试必须遵守的请求/响应格式、固定参数、认证方式
+#
+# 所有 API 测试脚本通过 BaseAPIClient 基类自动应用此规约，
+# 禁止在测试中单独构造请求或硬编码参数。
+
+# =============================================================================
+# 固定 HTTP Headers
+# =============================================================================
+headers:
+
+  # --- 通用 Headers（所有请求自动注入） ---
+  common:
+    Content-Type: "application/json"
+    Accept: "application/json"
+    X-Requested-With: "XMLHttpRequest"
+
+  # --- 条件 Headers（根据上下文自动注入） ---
+  conditional:
+    # 租户上下文 — IMS 多租户隔离标识
+    X-Tenant-Id:
+      source: "environment"             # 从环境配置获取
+      env_key: "tenant_id"
+      required_for: [sit, uat]          # 仅标准/UAT 环境需要
+      default: "1"
+
+    # 企业标识 — 用户切换企业后注入
+    X-Enterprise:
+      source: "login_context"           # 从登录上下文获取
+      required_for: [sit, uat]
+
+    # 客户端类型 — 标识请求来自哪个终端
+    X-Client-Type:
+      source: "account_type"            # PAC / PC / PDA / Tablet
+      required_for: [sit, uat]
+      default: "PC"
+
+    # 语言
+    X-Lang:
+      source: "static"
+      default: "zh-CN"
+
+# =============================================================================
+# 固定 Query Parameters
+# =============================================================================
+query_params:
+
+  # --- 通用参数（所有请求自动注入） ---
+  common:
+    _t: "{{timestamp}}"                 # 防缓存时间戳（自动生成为当前毫秒值）
+
+  # --- 条件参数 ---
+  conditional:
+    enterprise_id:
+      source: "login_context"
+      required_for: [sit, uat]
+
+# =============================================================================
+# 认证方式
+# =============================================================================
+auth:
+
+  # 默认认证方式
+  default: bearer_jwt
+
+  methods:
+
+    # JWT Bearer Token（PAC / PC / PDA / Tablet 使用）
+    bearer_jwt:
+      header: "Authorization"
+      format: "Bearer {token}"
+      token_source: "auth_manager"      # 通过 AuthManager 统一管理
+      login_path: "/api/v1/auth/login"
+      refresh:
+        enabled: true
+        path: "/api/v1/auth/refresh"
+        before_expiry_seconds: 300      # 过期前 5 分钟自动刷新
+
+    # API Key 认证（M2M 外部系统使用）
+    api_key:
+      header: "X-Api-Key"
+      format: "{api_key}"
+      token_source: "environment"
+
+# =============================================================================
+# 请求/响应规范
+# =============================================================================
+
+request:
+  timeout_ms: 30000                     # 请求超时（毫秒）
+  connect_timeout_ms: 5000              # 连接超时（毫秒）
+  max_retries: 3                        # 最大重试次数
+  retry_backoff: "exponential"          # 重试退避策略: exponential | fixed
+  retry_on_status: [429, 502, 503, 504] # 触发重试的状态码
+
+response:
+  # 标准响应信封
+  standard_envelope:
+    code_field: "code"                  # 业务码字段
+    message_field: "message"            # 提示信息字段
+    data_field: "data"                  # 数据字段
+    success_code: 0                     # 成功时的 code 值
+
+  # 分页响应格式（列表类接口）
+  pagination:
+    page_field: "page"
+    size_field: "size"
+    total_field: "total"
+    items_field: "items"
+
+# =============================================================================
+# HTTP 状态码约定
+# =============================================================================
+status_codes:
+  success: 200
+  bad_request: 400                      # 参数校验失败
+  unauthorized: 401                     # 认证失败 / Token 过期
+  forbidden: 403                        # 权限不足
+  not_found: 404                        # 资源不存在
+  internal_error: 500                   # 服务端错误
+
+# =============================================================================
+# 性能基线
+# =============================================================================
+performance:
+  avg_response_ms: 500                  # 平均响应时间目标
+  p95_response_ms: 1000                 # P95 响应时间目标
+  p99_response_ms: 2000                 # P99 响应时间目标

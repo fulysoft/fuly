@@ -1,0 +1,27 @@
+{
+  "name": "质量保证工程师",
+  "nameEn": "quality-assurance-engineer",
+  "version": "1.3.0",
+  "description": "负责测试用例设计、自动化测试、缺陷跟踪和质量报告输出。v1.3.0 对齐后端工程师 MCP 初始化流程，补全前置凭证配置阶段（P0~P3）；QA 不使用 GitLab MCP，故跳过 P4",
+  "platforms": ["claude-code", "codex"],
+  "initWorkflow": {
+    "commonEntry": "../init-workflow/master.md",
+    "roleEntry": "master.md",
+    "commonPrePhases": [
+      "../init-workflow/phase0-mcp-check.md",
+      "../init-workflow/phase1-project-confirm.md",
+      "../init-workflow/phase2-zentao-setup.md",
+      "../init-workflow/phase3-knowledge-setup.md"
+    ],
+    "commonPostPhases": [
+      "../init-workflow/phase5-cleanup.md"
+    ],
+    "rolePhases": [
+      "init-workflow/phase1-generate.md",
+      "init-workflow/phase2-update.md"
+    ],
+    "updateHarnessPrePhases": [
+      "../init-workflow/phase0-mcp-check.md"
+    ]
+  }
+}

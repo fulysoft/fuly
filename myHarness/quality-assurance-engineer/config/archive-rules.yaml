@@ -1,0 +1,128 @@
+# 产出物归档与版本管理规则
+# 维护者: QA团队
+# 创建日期: 2026-08-05
+# 用途: 规范同一需求多次重跑时的产出物覆盖/归档策略，解决 v1/v2/v3 文件堆积问题
+#
+# 引用方式: 各 Step workflow 产出物章节应引用本文件
+#   → 重跑时查阅本规则决定是覆盖、追加还是归档
+
+# =============================================================================
+# 触发条件
+# =============================================================================
+# 当 run-state.yaml 的 meta.mode 为以下值时触发:
+#   - same_env_full_rerun    同环境全量重跑
+#   - same_env_test_only     同环境仅重跑测试
+
+# =============================================================================
+# 覆盖策略（不产生新版本文件）
+# =============================================================================
+strategy:
+
+  # --- 报告类文件: 直接覆盖 ---
+  # 原因: 重跑意味着数据刷新，旧数据无保留价值
+  overwrite:
+    - pattern: "*-test-cases.md"
+      reason: "用例设计更新后旧版本无意义"
+    - pattern: "*-test-requirement-analysis.md"
+      reason: "需求分析更新后旧版本无意义"
+    - pattern: "*-quality-report.md"
+      reason: "质量指标刷新后旧数据失真"
+    - pattern: "*-test-complete.md"
+      reason: "测试完成总结应反映最新状态"
+    - pattern: "*-env-health-check.md"
+      reason: "环境状态以最新一次检查为准"
+    - pattern: "*-defect-report.md"
+      reason: "缺陷报告刷新后引用旧状态无意义"
+    - pattern: "*-api-test-report.md"
+      reason: "API测试重跑后旧结果无参考价值"
+    - pattern: "*-automation-test-report.md"
+      reason: "自动化重跑后旧结果无参考价值"
+    - pattern: "*-execution-log.md"
+      reason: "执行日志反映最新一次运行过程"
+    - pattern: "*-bug-summary.md"
+      reason: "Bug汇总刷新后旧状态无意义"
+
+  # --- 执行记录: 追加时间戳段落 ---
+  # 原因: 保留历史执行轨迹用于审计
+  append:
+    - pattern: "*-run-history.md"
+      reason: "每次重跑追加一条执行记录，保留完整审计轨迹"
+    - pattern: "*-run-state.yaml"
+      reason: "run-state.yaml 的 history[] 数组追加记录"
+
+  # --- 测试脚本: 原地覆盖 ---
+  # 原因: 脚本本身由 git 管理版本，workflow 目录只需最新可执行版本
+  scripts_overwrite:
+    - pattern: "**/test_*.py"
+    - pattern: "**/conftest.py"
+    - pattern: "**/pytest.ini"
+    - pattern: "**/pages/*.py"
+    - pattern: "**/utils/*.py"
+
+  # --- 测试数据: 保留 ---
+  # 原因: 测试数据可能被多次测试复用
+  keep:
+    - pattern: "**/test-data/**"
+    - pattern: "**/*-test-config.yaml"
+
+# =============================================================================
+# 版本号使用规则
+# =============================================================================
+versioning:
+
+  # 仅在以下场景使用版本号后缀（如 v1.0, v2.0）
+  when_to_version:
+    - condition: "需求文档版本号变更（PRD v1 → v2）"
+      action: "产出物使用对应需求版本号"
+    - condition: "迭代版本变更（3.3.3 → 3.3.4）"
+      action: "产出物移入 archive/v{old_version}/，新建文件使用新版本号"
+    - condition: "知识库定稿上传"
+      action: "按 KNOWLEDGE.md 规范使用 version 参数"
+
+  # 日常重跑不追加版本后缀
+  daily_rerun:
+    rule: "日常重跑（same_env_* 模式）产出物不加版本后缀，原地覆盖"
+    exception: "除非用户明确要求保留历史版本"
+
+# =============================================================================
+# 归档规则
+# =============================================================================
+archive:
+  # 归档触发时机
+  trigger:
+    - "迭代版本变更（需求进入下一个迭代）"
+    - "用户明确要求归档"
+    - "需求关闭（禅道状态 = closed/done）"
+
+  # 归档路径
+  path: "workflow/{REQ-ID}/archive/v{version}/"
+
+  # 归档内容
+  include:
+    - "所有报告类产出物（*-report.md, *-complete.md, *-summary.md）"
+    - "所有执行记录（*-log.md, *-history.md）"
+    - "run-state.yaml（副本）"
+
+  # 归档后保留
+  keep_in_root:
+    - "*-test-config.yaml"
+    - "*-test-data/"
+    - "*-api-tests/（最新可执行版本）"
+    - "*-automation-tests/（最新可执行版本）"
+
+# =============================================================================
+# 文件清理规则
+# =============================================================================
+cleanup:
+  # 需求关闭后，workflow 目录建议保留以下文件
+  after_closure:
+    keep:
+      - "*-test-config.yaml"
+      - "*-test-data/（仅保留配置和参数，清理工厂缓存）"
+      - "archive/"
+    can_delete:
+      - "*-api-tests/（已上传知识库）"
+      - "*-automation-tests/（已上传知识库）"
+      - "*-env-check/（临时检查脚本）"
+      - ".current_env"
+      - ".upload_*.txt"

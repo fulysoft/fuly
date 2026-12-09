@@ -1,0 +1,31 @@
+{
+  "name": "产品经理",
+  "nameEn": "product-manager",
+  "version": "1.0.0",
+  "description": "负责需求分析、PRD 撰写、用户故事梳理和产品优先级排序",
+  "platforms": ["claude-code", "codex"],
+  "initWorkflow": {
+    "commonEntry": "../init-workflow/master.md",
+    "roleEntry": "master.md",
+    "commonPrePhases": [
+      "../init-workflow/phase0-mcp-check.md",
+      "../init-workflow/phase1-project-confirm.md",
+      "../init-workflow/phase2-zentao-setup.md",
+      "../init-workflow/phase3-knowledge-setup.md"
+    ],
+    "commonPostPhases": [
+      "../init-workflow/phase5-cleanup.md"
+    ],
+    "rolePhases": [],
+    "updateHarnessPrePhases": [
+      "../init-workflow/phase0-mcp-check.md"
+    ]
+  },
+  "codex": {
+    "agents": "codex/AGENTS.md",
+    "initHarness": "codex/init-harness.md",
+    "updateHarness": "codex/update-harness.md",
+    "workflow": "codex/workflow/",
+    "templates": "codex/templates/"
+  }
+}

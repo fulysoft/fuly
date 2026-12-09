@@ -1,0 +1,28 @@
+{
+  "name": "后端工程师",
+  "nameEn": "back-end-engineer",
+  "version": "1.0.0",
+  "description": "负责服务端架构设计、API 开发、数据库设计和系统性能优化",
+  "initWorkflow": {
+    "commonEntry": "../init-workflow/master.md",
+    "roleEntry": "master.md",
+    "commonPrePhases": [
+      "../init-workflow/phase0-mcp-check.md",
+      "../init-workflow/phase1-project-confirm.md",
+      "../init-workflow/phase2-zentao-setup.md",
+      "../init-workflow/phase3-knowledge-setup.md",
+      "../init-workflow/phase4-gitlab-setup.md"
+    ],
+    "commonPostPhases": [
+      "../init-workflow/phase5-cleanup.md"
+    ],
+    "rolePhases": [
+      "init-workflow/phase1-scan.md",
+      "init-workflow/phase2-generate.md",
+      "init-workflow/phase3-update.md"
+    ],
+    "updateHarnessPrePhases": [
+      "../init-workflow/phase0-mcp-check.md"
+    ]
+  }
+}

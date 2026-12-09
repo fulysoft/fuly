@@ -1,0 +1,16 @@
+{
+  "name": "UI 设计师",
+  "nameEn": "ui-designer",
+  "version": "1.0.0",
+  "description": "负责设计规范制定、组件定义、交互流程设计和视觉审查",
+  "initWorkflow": {
+    "commonEntry": "../init-workflow/master.md",
+    "commonPrePhases": [
+      "../init-workflow/phase1-project-confirm.md",
+      "../init-workflow/phase2-zentao-setup.md"
+    ],
+    "commonPostPhases": [
+      "../init-workflow/phase3-cleanup.md"
+    ]
+  }
+}

@@ -1,0 +1,75 @@
+# 新基(柬埔寨)客户模拟生产环境
+# 维护者: QA团队
+# 最后更新: 2026-07-28
+# 用途: 新基客户差异化功能验证
+# 差异: 无企业选择器、模块名无 gm. 前缀、有 Dashboard Cards、无第三级菜单
+# 数据来源: 模拟生产环境测试账号清单.xlsx
+
+key: xinji
+description: "新基(柬埔寨)模拟生产环境 — 客户定制版本"
+type: customer
+customer: "新基服饰"
+url: "http://bak.xinji.dtsimple.pro"
+
+credentials:
+  username_env: XINJI_USERNAME
+  password_env: XINJI_PASSWORD
+  note: "新基服饰独立凭证: 用户名 666888 / 密码 ta3737，通过环境变量注入"
+
+# --- 多终端 URL ---
+terminals:
+  PC:
+    url: "http://bak.xinji.dtsimple.pro/"
+    description: "PC Web 业务终端"
+  PAD:
+    url: "http://bak.xinji.dtsimple.pro:8181/"
+    description: "平板终端"
+  PDA:
+    url: "http://bak.xinji.dtsimple.pro:84"
+    description: "PDA 手持终端"
+
+ui:
+  login:
+    username_selector: "#form_item_username"
+    password_selector: "#form_item_password"
+    submit_selector: ".ant-btn-primary"
+    has_enterprise_selector: false
+    flow: "username → password → click login"
+  sidebar:
+    module_selector: ".mts-layout-mix-sider-module__item"
+    module_names:
+      样衣: 样衣
+      销售: 销售
+      采购: 采购
+      仓库: 仓库
+      生产: 生产
+      质检: 质检
+      设备: 设备
+      报表: 报表
+      数据: 数据
+      吊挂: 吊挂
+      平板: 平板
+      人事: 人事
+      看板: 看板
+      系统: 系统
+    expand_trigger: ".menu-trigger"
+    submenu_selector: null
+  page_title_format: "首页 - fuly智能制造协同平台"
+
+url_patterns:
+  销售订单: "/#/sale/order/saleList"
+  订单预排期: "/#/sale/scheduling/orderScheduling"
+  物料需求审核: "/#/purchase/demand/audit"
+  面料采购计划: "/#/purchase/order/fabricPlan"
+  面料采购订单: "/#/purchase/order/fabricOrder"
+  生产订单: "/#/production/plan/order"
+  生产订单_短: "/#/production/plan"
+  车间预排程: "/#/production/schedule"
+  松布任务: "/#/production/task/loosen"
+  面料仓出入库流水: "/#/warehouse/fabric/flow"
+  盘点单管理: "/#/warehouse/inventoryCheck"
+
+features:
+  has_third_menu: false
+  has_dashboard_cards: true
+  module_name_format: "{name}"

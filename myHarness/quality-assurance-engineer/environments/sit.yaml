@@ -1,0 +1,86 @@
+# SIT 标准测试环境
+# 维护者: QA团队
+# 最后更新: 2026-07-28
+# 用途: 功能验证和回归测试，所有测试阶段的默认环境
+# 数据来源: SIT环境测试账号清单.xlsx
+
+key: sit
+description: "SIT测试环境 — 标准IMS部署，用于功能验证和回归测试"
+type: sit
+url: "http://test.fj.dtsimple.pro"
+
+credentials:
+  username_env: SIT_USERNAME
+  password_env: SIT_PASSWORD
+  note: "所有企业统一使用 admin / fuly2660，密码通过环境变量注入"
+
+# --- 多终端 URL ---
+terminals:
+  PC:
+    url: "http://test.fj.dtsimple.pro/"
+    description: "PC Web 业务终端（IMS 主界面）"
+  PAD:
+    url: "http://test.fj.dtsimple.pro:81/#"
+    description: "平板终端（产线看板/工位操作台）"
+  PDA:
+    url: "http://test.fj.dtsimple.pro:84/#/"
+    description: "PDA 手持终端（仓库/生产扫码操作）"
+
+ui:
+  login:
+    username_selector: "#form_item_username"
+    password_selector: "#form_item_password"
+    submit_selector: ".ant-btn-primary"
+    has_enterprise_selector: true
+    enterprise_selector: ".ant-select"
+    enterprise_option_selector: ".ant-select-item-option-content"
+    enterprise_default: "最佳智造"
+    enterprise_options:
+      - 最佳智造
+      - 安吉纳_测试
+      - 红动_测试
+      - 太平鸟工厂
+      - 越南鹰美_测试
+      - 菲律宾飞雁_测试
+      - 裕美印尼_测试
+      - 申洲申泽_测试
+      - 实验室
+      - 荆门鹰美_测试
+      - 凯奥尼_测试
+      - 合泰_测试
+      - 千虹_测试
+    flow: "username → password → select enterprise → click login"
+  sidebar:
+    module_selector: ".mts-layout-mix-sider-module__item"
+    module_names:
+      样衣: gm.样衣#1
+      销售: gm.销售#1
+      采购: gm.采购#2
+      仓库: gm.仓库#1
+      生产: gm.生产#3
+      质检: gm.质检#1
+      物流: gm.物流#1
+      报表: gm.报表#1
+      数据: gm.数据#1
+      吊挂: gm.吊挂#1
+      平板: gm.平板#1
+      人事: gm.人事#1
+      看板: gm.看板#1
+      系统: gm.系统#1
+    expand_trigger: ".menu-trigger"
+    submenu_selector: ".third-menu:not(.font-600)"
+  page_title_format: "gm.首页#2 - fuly智能制造协同平台"
+
+url_patterns:
+  销售订单: "/#/sale/order/saleList"
+  订单预排期: "/#/sale/scheduling/orderScheduling"
+  物料需求审核: "/#/purchase/demand/audit"
+  按单物料需求: "/#/purchase/demand/requirement"
+  生产订单: "/#/production/plan/order"
+  面料库存管理: "/#/warehouse/fabric/stock"
+  面料仓出入库流水: "/#/warehouse/fabric/flow"
+
+features:
+  has_third_menu: true
+  has_dashboard_cards: false
+  module_name_format: "gm.{name}#{N}"

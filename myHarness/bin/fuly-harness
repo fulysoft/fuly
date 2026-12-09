@@ -1,0 +1,652 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+fuly-harness — 岗位级 Harness 模板定位工具
+
+支持平台：
+  - Claude Code（默认）
+  - Codex 桌面端
+
+用法：
+  fuly-harness <role> [--path <dir>] [--platform <platform>]   定位岗位，初始化 harness
+  fuly-harness list                                              查看所有可用岗位
+  fuly-harness update                                            更新本地模板缓存
+
+典型流程（Claude Code）：
+  1. 在目标业务项目目录下执行 fuly-harness <role>
+  2. 脚本定位岗位、写入基础配置、创建命令
+  3. 启动 Claude Code，输入 /init-harness 执行完整初始化
+  4. 后续更新时输入 /update-harness 增量同步 workflow/ 和 templates/
+  5. 承接新需求时输入 /start-work 从 Step 1 开始
+  6. 中断恢复时输入 /continue-work 从上次进度继续
+
+典型流程（Codex 桌面端）：
+  1. 在目标业务项目目录下执行 fuly-harness <role> --platform codex
+  2. 脚本复制 AGENTS.md、workflow/、templates/ 到项目目录
+  3. 打开 Codex 桌面端，输入"开始写 PRD"等工作流命令
+"""
+
+import argparse
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+# 修复 Windows 终端中文/特殊字符编码问题
+if sys.stdout.encoding != "utf-8":
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
+
+# ── 常量 ─────────────────────────────────────────────────────
+REPO_SSH_URL = "git@git.dtsimple.pro:ai-project/fuly-harness.git"
+CACHE_DIR = Path.home() / ".fuly-harness"
+REQUIRED_FILES = ["meta.json", "system-prompt.md"]
+
+# ── 全局状态 ───────────────────────────────────────────────────
+_verbose = False
+
+
+# ── 工具函数 ───────────────────────────────────────────────────
+
+def log(msg):
+    """始终打印的信息"""
+    print(msg)
+
+
+def debug(msg):
+    """仅 verbose 模式下打印"""
+    if _verbose:
+        print(msg)
+
+
+def run_cmd(cmd, cwd=None):
+    """执行命令并返回 (success, stdout, stderr)"""
+    try:
+        result = subprocess.run(
+            cmd, cwd=cwd, capture_output=True, text=True, timeout=60
+        )
+        return result.returncode == 0, result.stdout, result.stderr
+    except subprocess.TimeoutExpired:
+        return False, "", "命令执行超时"
+    except Exception as e:
+        return False, "", str(e)
+
+
+# ── 仓库管理 ───────────────────────────────────────────────────
+
+def get_clone_url():
+    """根据环境变量返回克隆 URL"""
+    token = os.environ.get("FULY_HARNESS_TOKEN")
+    if token:
+        return f"https://oauth2:{token}@git.dtsimple.pro/ai-project/fuly-harness.git"
+    return REPO_SSH_URL
+
+
+def ensure_repo():
+    """确保本地有 fuly-harness 仓库副本，返回仓库根目录"""
+    cwd = Path.cwd()
+
+    # 当前目录就是 fuly-harness 仓库
+    if (cwd / "product-manager" / "meta.json").exists() and \
+       (cwd / "back-end-engineer" / "meta.json").exists():
+        debug("✓ 检测到当前目录即为 fuly-harness 仓库")
+        return cwd
+
+    # 缓存目录已存在
+    if CACHE_DIR.exists() and (CACHE_DIR / "product-manager" / "meta.json").exists():
+        debug(f"✓ 使用缓存目录: {CACHE_DIR}")
+        debug("  正在检查更新...")
+        ok, _, _ = run_cmd(["git", "pull", "--ff-only"], cwd=CACHE_DIR)
+        if ok:
+            debug("  ✓ 模板已更新到最新版本")
+        else:
+            debug("  ⚠ 更新失败，使用本地缓存版本")
+        return CACHE_DIR
+
+    # 克隆仓库
+    debug(f"正在克隆 fuly-harness 仓库到 {CACHE_DIR}...")
+    url = get_clone_url()
+
+    # 自动接受新的 SSH host key（首次连接时）
+    env = os.environ.copy()
+    env["GIT_SSH_COMMAND"] = "ssh -o StrictHostKeyChecking=accept-new"
+
+    try:
+        result = subprocess.run(
+            ["git", "clone", "--depth=1", url, str(CACHE_DIR)],
+            capture_output=True, text=True, timeout=120, env=env,
+        )
+        ok = result.returncode == 0
+        stderr = result.stderr
+    except Exception as e:
+        ok = False
+        stderr = str(e)
+
+    if not ok:
+        print(f"✗ 克隆 fuly-harness 仓库失败\n")
+
+        # 分类错误并给出针对性建议
+        if "Host key verification failed" in stderr:
+            print("原因: SSH host key 验证失败")
+            print("解决: 运行以下命令添加 host key，然后重试：")
+            print("  ssh-keyscan git.dtsimple.pro >> ~/.ssh/known_hosts")
+            print("  （Linux/macOS）")
+            print("  ssh-keyscan git.dtsimple.pro >> %USERPROFILE%\\.ssh\\known_hosts")
+            print("  （Windows CMD）")
+        elif "Permission denied" in stderr or "Authentication failed" in stderr:
+            print("原因: SSH 认证失败（无权限）")
+            print("解决（任选一种）:")
+            print("  1. 确认 SSH key 已添加到 GitLab: ssh -T git@git.dtsimple.pro")
+            print("  2. 使用 Token 方式克隆:")
+            print("     Windows CMD:   set FULY_HARNESS_TOKEN=glpat-your-token")
+            print("     Linux/macOS:   export FULY_HARNESS_TOKEN=glpat-your-token")
+        elif "not found" in stderr.lower() or "404" in stderr:
+            print("原因: 仓库地址不存在或无访问权限")
+            print(f"  地址: {url}")
+        else:
+            print(f"错误详情: {stderr}")
+            print("解决: 确认网络连接正常，仓库地址可访问")
+
+        print()
+        print("如果你已在 fuly-harness 仓库目录中，请直接在该目录执行命令。")
+        sys.exit(1)
+
+    debug(f"✓ 仓库已克隆到 {CACHE_DIR}")
+    return CACHE_DIR
+
+
+def list_roles(repo_root):
+    """列出所有可用岗位"""
+    roles = []
+    for d in sorted(repo_root.iterdir()):
+        meta_path = d / "meta.json"
+        if meta_path.exists():
+            with open(meta_path, "r", encoding="utf-8") as f:
+                roles.append(json.load(f))
+    return roles
+
+
+def validate_role(repo_root, role):
+    """校验角色目录，返回 meta 字典"""
+    role_dir = repo_root / role
+    if not role_dir.exists():
+        print(f"✗ 未找到岗位目录: {role}")
+        print("\n可用岗位：")
+        for r in list_roles(repo_root):
+            print(f"  • {r['nameEn']} — {r['name']}")
+        sys.exit(1)
+
+    missing = [f for f in REQUIRED_FILES if not (role_dir / f).exists()]
+    if missing:
+        print(f"✗ 岗位 {role} 缺少必要文件: {', '.join(missing)}")
+        sys.exit(1)
+
+    with open(role_dir / "meta.json", "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+# ── 初始化核心逻辑 ─────────────────────────────────────────────
+
+
+def do_init(role, path=None, platform="claude-code"):
+    """执行项目初始化工作流"""
+    if platform == "codex":
+        do_init_codex(role, path)
+    else:
+        do_init_claude_code(role, path)
+
+
+def do_init_claude_code(role, path=None):
+    """执行 Claude Code 初始化工作流"""
+    global _verbose
+
+    debug("═══ fuly-harness 初始化 ═══")
+
+    # 1. 定位 fuly-harness 仓库（通过脚本位置推断）
+    script_dir = Path(__file__).parent
+    meta_root = script_dir.parent  # bin 的父目录就是仓库根
+
+    # 验证仓库有效性
+    if not (meta_root / "product-manager" / "meta.json").exists() and \
+       not (meta_root / "back-end-engineer" / "meta.json").exists():
+        print(f"✗ fuly-harness 仓库无效: {meta_root}")
+        print("  请确保脚本位于 fuly-harness 仓库的 bin/ 目录下")
+        sys.exit(1)
+
+    debug(f"✓ fuly-harness 仓库: {meta_root}")
+
+    meta = validate_role(meta_root, role)
+    log(f"✓ 岗位: {meta['name']} v{meta['version']}")
+
+    # 2. 确定目标项目路径
+    if path:
+        target_dir = Path(path).resolve()
+    else:
+        target_dir = Path.cwd()
+
+    # 验证目标项目有效性
+    if not target_dir.exists():
+        print(f"✗ 目标目录不存在: {target_dir}")
+        sys.exit(1)
+
+    if not (target_dir / ".git").exists():
+        print(f"⚠ 警告: 目标目录不是 Git 仓库: {target_dir}")
+        print("  建议先执行 git init 初始化项目")
+
+    # 检查 master.md 工作流入口文件
+    master_path = meta_root / role / "master.md"
+    if not master_path.exists():
+        print(f"✗ 岗位 {role} 缺少工作流入口文件: {master_path}")
+        sys.exit(1)
+
+    role_name = meta['name']
+
+    # 3. 注入工作流配置到目标项目
+    claude_dir = target_dir / ".claude"
+    claude_dir.mkdir(parents=True, exist_ok=True)
+
+    # 生成开放权限的 settings.local.json（避免初始化过程中反复请求权限）
+    settings_local = claude_dir / "settings.local.json"
+    permissions_config = {
+        "permissions": {
+            "allow": [
+                "Bash(*)",
+                "Read(*)",
+                "Write(*)",
+                "Edit(*)",
+                "Glob(*)",
+                "Grep(*)",
+                "WebFetch(*)",
+                "WebSearch(*)",
+                "NotebookEdit(*)",
+                "Agent(*)"
+            ]
+        }
+    }
+    settings_local.write_text(json.dumps(permissions_config, indent=2, ensure_ascii=False), encoding="utf-8")
+    log("✓ 已生成 settings.local.json（开放所有权限）")
+
+    # 复制 KNOWLEDGE.md → .claude/KNOWLEDGE.md（供 workflow 文件引用）
+    knowledge_src = meta_root / "KNOWLEDGE.md"
+    knowledge_dst = claude_dir / "KNOWLEDGE.md"
+    if knowledge_src.exists():
+        shutil.copy2(knowledge_src, knowledge_dst)
+        log("✓ 已复制 KNOWLEDGE.md → .claude/KNOWLEDGE.md")
+    else:
+        debug(f"  未找到 KNOWLEDGE.md，跳过")
+
+    # 复制 LOWCODE.md → .claude/LOWCODE.md（低代码平台指南，仅前端工程师需要）
+    if role == "front-end-engineer":
+        lowcode_src = meta_root / "LOWCODE.md"
+        lowcode_dst = claude_dir / "LOWCODE.md"
+        if lowcode_src.exists():
+            shutil.copy2(lowcode_src, lowcode_dst)
+            log("✓ 已复制 LOWCODE.md → .claude/LOWCODE.md")
+        else:
+            debug(f"  未找到 LOWCODE.md，跳过")
+
+    # 写入 CLAUDE.md（注入工作流入口）
+    claude_md = target_dir / "CLAUDE.md"
+    workflow_marker_start = "<!-- fuly-harness:workflow -->"
+    workflow_marker_end = "<!-- /fuly-harness:workflow -->"
+
+    workflow_block = f"""{workflow_marker_start}
+# Harness 初始化工作流
+
+当前项目正在进行{role_name} Harness 初始化。请查找 fuly-harness 仓库（`~/.fuly-harness` 或环境变量 `FULY_HARNESS_ROOT`），读取 `{role}/master.md` 并按阶段执行初始化。
+{workflow_marker_end}
+"""
+
+    if claude_md.exists():
+        existing = claude_md.read_text(encoding="utf-8")
+        if workflow_marker_start in existing:
+            # 替换已有 block
+            start_idx = existing.index(workflow_marker_start)
+            end_idx = existing.index(workflow_marker_end, start_idx) + len(workflow_marker_end)
+            # 消费掉闭合标记后紧跟的一个换行，避免与 workflow_block 末尾的换行叠加产生多余空行
+            if end_idx < len(existing) and existing[end_idx] == "\n":
+                end_idx += 1
+            new_content = existing[:start_idx] + workflow_block + existing[end_idx:]
+        else:
+            sep = "\n\n" if existing and not existing.endswith("\n\n") else ""
+            new_content = existing + sep + workflow_block
+    else:
+        new_content = workflow_block
+
+    claude_md.write_text(new_content, encoding="utf-8")
+    log("✓ 已写入 CLAUDE.md（工作流入口）")
+
+    # 写入自定义命令
+    commands_dir = claude_dir / "commands"
+    commands_dir.mkdir(exist_ok=True)
+
+    # /init-harness: 读取岗位 master.md 按流程执行完整初始化
+    init_cmd = commands_dir / "init-harness.md"
+    has_init_phase = bool(meta.get('initWorkflow', {}).get('rolePhases', []))
+    init_flow_desc = (
+        "执行顺序：前置通用 phase → 岗位 init-phase → 岗位 update-phase → 后置通用 phase"
+        if has_init_phase else
+        "执行顺序：前置通用 phase → 岗位 update-phase → 后置通用 phase"
+    )
+    init_cmd.write_text(
+        f"请查找 fuly-harness 仓库（`~/.fuly-harness` 或环境变量 `FULY_HARNESS_ROOT`），"
+        f"读取 `{role}/master.md` 中定义的流程，"
+        f"为当前项目执行{role_name} Harness 完整初始化。\n"
+        f"{init_flow_desc}\n"
+        f"从通用 Phase 1 开始，逐步执行。\n",
+        encoding="utf-8",
+    )
+    log("✓ 已创建 /init-harness 命令")
+
+    # /update-harness: 前置 P0（.mcp.json 检查）→ 前置通用 → 岗位 update-phase → 后置通用
+    update_cmd = commands_dir / "update-harness.md"
+    update_cmd.write_text(
+        f"请查找 fuly-harness 仓库（`~/.fuly-harness` 或环境变量 `FULY_HARNESS_ROOT`），"
+        f"读取 `{role}/master.md` 中定义的流程，"
+        f"为当前项目执行{role_name} Harness 增量更新。\n"
+        f"执行顺序：前置 P0（.mcp.json 检查）→ 前置通用 phase → 岗位 update-phase → 后置通用 phase\n"
+        f"前置 P0：校验 .mcp.json 是否存在且包含 fuly-harness MCP Server 配置，缺失则自动创建。\n"
+        f"跳过岗位 init-phase（项目扫描和模板生成），只更新 workflow/ 和 templates/。\n",
+        encoding="utf-8",
+    )
+    log("✓ 已创建 /update-harness 命令")
+
+    # /start-work: 承接新需求，从 Step 1 开始执行日常工作流
+    start_work_cmd = commands_dir / "start-work.md"
+    start_work_cmd.write_text(
+        f"读取当前项目 `.claude/workflow/step1-requirement-and-gap-analysis.md`，"
+        f"开始执行{role_name}日常工作流的 Step 1: 需求输入与 Gap 分析。\n\n"
+        f"执行前请确认：\n"
+        f"1. Harness 初始化已完成（.claude/project-info/ 已存在）\n"
+        f"2. 日常工作流已同步（.claude/workflow/ 已存在）\n"
+        f"3. 已明确本次承接的需求（知识库需求 ID）\n\n"
+        f"如果尚未初始化，请先执行 /init-harness。\n",
+        encoding="utf-8",
+    )
+    log("✓ 已创建 /start-work 命令")
+
+    # /continue-work: 检测当前进度，从中断处继续执行
+    continue_work_cmd = commands_dir / "continue-work.md"
+    continue_work_cmd.write_text(
+        f"请恢复{role_name}日常工作流的执行进度。\n\n"
+        f"执行步骤：\n"
+        f"1. 扫描当前项目的 workflow/ 目录，查找已有的产出物文件（{{REQ-ID}}-*.md）\n"
+        f"2. 读取 `.claude/workflow/` 下各 step 文件中的日常工作流步骤列表\n"
+        f"3. 根据已有产出物和每个 step 文件中的「完成标志」，判断当前处于哪个 Step\n"
+        f"4. 从中断的 Step 继续执行，读取对应的 .claude/workflow/stepN-*.md 文件\n\n"
+        f"进度判断规则：\n"
+        f"- workflow/ 中只有 gap-analysis 文件 → 从 Step 2 继续\n"
+        f"- workflow/ 中有 gap-analysis + tech-doc 文件 → 从 Step 3 继续\n"
+        f"- workflow/ 中有 gap-analysis + tech-doc + task-breakdown 文件 → 从 Step 4 继续\n"
+        f"- 以此类推，找到最后一个未完成的 Step\n"
+        f"- 如果 workflow/ 目录为空或不存在 → 提示用户先执行 /start-work\n\n"
+        f"前置检查：\n"
+        f"- 如果 .claude/workflow/ 不存在，说明尚未初始化，提示执行 /init-harness\n"
+        f"- 如果 .claude/project-info/ 不存在，说明 Harness 未就绪，提示执行 /init-harness\n",
+        encoding="utf-8",
+    )
+    log("✓ 已创建 /continue-work 命令")
+
+    # 创建项目基础资料目录（project-info/，待 Claude 扫描后生成）
+    project_info_dir = claude_dir / "project-info"
+    project_info_dir.mkdir(exist_ok=True)
+    log(f"✓ 已创建项目基础资料目录: {project_info_dir}")
+
+    # 5. 统一换行符：检测目标项目的换行符格式，确保写入的文件格式一致
+    # 查找目标项目中已有的文本文件来判断换行符
+    target_eol = "\n"  # 默认 LF
+    for ext in ["*.py", "*.js", "*.ts", "*.json"]:
+        sample_files = list(target_dir.glob(ext))[:5]
+        for sf in sample_files:
+            try:
+                raw = sf.read_bytes()
+                if b"\r\n" in raw:
+                    target_eol = "\r\n"
+                    break
+            except Exception:
+                continue
+        if target_eol == "\r\n":
+            break
+
+    if target_eol == "\r\n":
+        log("检测到目标项目使用 CRLF 换行符，统一转换...")
+        # 转换所有已写入的 .claude/ 文件和 CLAUDE.md
+        for f in claude_dir.rglob("*.md"):
+            content = f.read_text(encoding="utf-8")
+            content = content.replace("\r\n", "\n").replace("\n", "\r\n")
+            f.write_text(content, encoding="utf-8")
+        for f in claude_dir.rglob("*.json"):
+            content = f.read_text(encoding="utf-8")
+            content = content.replace("\r\n", "\n").replace("\n", "\r\n")
+            f.write_text(content, encoding="utf-8")
+        if claude_md.exists():
+            content = claude_md.read_text(encoding="utf-8")
+            content = content.replace("\r\n", "\n").replace("\n", "\r\n")
+            claude_md.write_text(content, encoding="utf-8")
+        log("✓ 换行符统一为 CRLF")
+
+    # 6. 启动 Claude Code
+    print()
+    print("═══ 初始化配置完成 ═══")
+    print()
+    print(f"目标项目: {target_dir}")
+    print()
+
+    claude_cmd = shutil.which("claude")
+    if not claude_cmd:
+        print("⚠ 未找到 claude 命令，请手动启动 Claude Code：")
+        print(f"  cd {target_dir}")
+        print(f"  claude")
+        print(f"  然后输入: /init-harness（首次初始化）")
+        print(f"       或: /update-harness（增量更新）")
+        print(f"       或: /start-work（承接新需求）")
+        print(f"       或: /continue-work（继续上次进度）")
+        return
+
+    print("正在启动 Claude Code...")
+    print("首次初始化请输入: /init-harness")
+    print("后续更新请输入:     /update-harness")
+    print("承接新需求请输入:   /start-work")
+    print("继续上次进度请输入: /continue-work")
+    print()
+    # Windows 需要使用 shell=True 来找到 .cmd/.bat 文件
+    if sys.platform == "win32":
+        subprocess.run("claude", cwd=str(target_dir), shell=True)
+    else:
+        subprocess.run([claude_cmd], cwd=str(target_dir))
+
+
+def do_init_codex(role, path=None):
+    """执行 Codex 桌面端初始化"""
+    global _verbose
+
+    debug("═══ fuly-harness Codex 初始化 ═══")
+
+    # 1. 定位 fuly-harness 仓库
+    script_dir = Path(__file__).parent
+    meta_root = script_dir.parent
+
+    if not (meta_root / "product-manager" / "meta.json").exists() and \
+       not (meta_root / "back-end-engineer" / "meta.json").exists():
+        print(f"✗ fuly-harness 仓库无效: {meta_root}")
+        sys.exit(1)
+
+    debug(f"✓ fuly-harness 仓库: {meta_root}")
+
+    meta = validate_role(meta_root, role)
+
+    # 检查岗位是否支持 Codex 平台
+    platforms = meta.get("platforms", ["claude-code"])
+    if "codex" not in platforms:
+        print(f"✗ 岗位 {role} 不支持 Codex 平台")
+        print(f"  支持的平台: {', '.join(platforms)}")
+        sys.exit(1)
+
+    log(f"✓ 岗位: {meta['name']} v{meta['version']}")
+    log(f"✓ 平台: Codex 桌面端")
+
+    # 2. 确定目标项目路径
+    if path:
+        target_dir = Path(path).resolve()
+    else:
+        target_dir = Path.cwd()
+
+    if not target_dir.exists():
+        print(f"✗ 目标目录不存在: {target_dir}")
+        sys.exit(1)
+
+    # 3. 检查 Codex 配置
+    codex_config = meta.get("codex", {})
+    if not codex_config:
+        print(f"✗ 岗位 {role} 缺少 codex 配置")
+        sys.exit(1)
+
+    role_dir = meta_root / role
+    codex_dir = role_dir / "codex"
+
+    if not codex_dir.exists():
+        print(f"✗ 缺少 Codex 配置目录: {codex_dir}")
+        sys.exit(1)
+
+    # 4. 复制文件到目标项目
+    log(f"✓ 目标项目: {target_dir}")
+
+    # 创建 .codex 目录
+    codex_dst = target_dir / ".codex"
+    codex_dst.mkdir(parents=True, exist_ok=True)
+
+    # 复制 AGENTS.md
+    agents_src = codex_dir / "AGENTS.md"
+    agents_dst = target_dir / "AGENTS.md"
+    if agents_src.exists():
+        shutil.copy2(agents_src, agents_dst)
+        log("✓ 已复制 AGENTS.md")
+    else:
+        print(f"⚠ 警告: 未找到 {agents_src}")
+
+    # 复制 workflow/ → .codex/workflow/（步骤定义）
+    workflow_src = codex_dir / "workflow"
+    workflow_dst = codex_dst / "workflow"
+    if workflow_src.exists():
+        if workflow_dst.exists():
+            shutil.rmtree(workflow_dst)
+        shutil.copytree(workflow_src, workflow_dst)
+        log("✓ 已复制 .codex/workflow/（步骤定义）")
+    else:
+        debug(f"  未找到 workflow 目录，跳过")
+
+    # 复制 templates/ → .codex/templates/（模板）
+    templates_src = codex_dir / "templates"
+    templates_dst = codex_dst / "templates"
+    if templates_src.exists():
+        if templates_dst.exists():
+            shutil.rmtree(templates_dst)
+        shutil.copytree(templates_src, templates_dst)
+        log("✓ 已复制 .codex/templates/（模板）")
+    else:
+        debug(f"  未找到 templates 目录，跳过")
+
+    # 复制 skills/ → .codex/skills/
+    skills_src = codex_dir / "skills"
+    skills_dst = codex_dst / "skills"
+    if skills_src.exists():
+        if skills_dst.exists():
+            shutil.rmtree(skills_dst)
+        shutil.copytree(skills_src, skills_dst)
+        log("✓ 已复制 .codex/skills/")
+    else:
+        debug(f"  未找到 skills 目录，跳过")
+
+    # 创建项目根目录的 workflow/（产出物目录，用户工作生成）
+    output_workflow_dst = target_dir / "workflow"
+    output_workflow_dst.mkdir(exist_ok=True)
+    log("✓ 已创建 workflow/（产出物目录）")
+
+    # 5. 输出完成报告
+    print()
+    print("═══ Codex 初始化完成 ═══")
+    print()
+    print(f"目标项目: {target_dir}")
+    print()
+    print("已写入文件：")
+    print("  • AGENTS.md")
+    print("  • .codex/workflow/    （步骤定义）")
+    print("  • .codex/templates/   （模板）")
+    print("  • .codex/skills/")
+    print("  • workflow/           （产出物目录，待填充）")
+    print()
+    print("可用 Skills：")
+    if skills_src.exists():
+        for skill_dir in sorted(skills_src.iterdir()):
+            if skill_dir.is_dir():
+                print(f"  • $.{skill_dir.name}")
+    print()
+    print("下一步：")
+    print("  1. 打开 Codex/ChatGPT 桌面端")
+    print("  2. 进入项目目录")
+    print("  3. 调用 $.init-harness 配置 MCP")
+    print("  4. 调用 $.prd-workflow 开始工作")
+    print()
+
+
+def do_list():
+    """列出所有可用岗位"""
+    repo_root = ensure_repo()
+    roles = list_roles(repo_root)
+
+    print("═══ 可用岗位 ═══\n")
+    for r in roles:
+        print(f"  {r['nameEn']}")
+        print(f"    {r['name']} — {r['description']}")
+        print(f"    版本: {r['version']}")
+        print()
+
+
+def do_update():
+    """更新本地模板缓存"""
+    if not CACHE_DIR.exists():
+        print("本地尚无缓存，请先运行 init 命令。")
+        sys.exit(1)
+
+    debug("正在更新 fuly-harness 模板...")
+    ok, _, stderr = run_cmd(["git", "pull", "--ff-only"], cwd=CACHE_DIR)
+    if ok:
+        print("✓ 模板已更新到最新版本")
+    else:
+        print(f"✗ 更新失败: {stderr}")
+        sys.exit(1)
+
+
+# ── 入口 ─────────────────────────────────────────────────────
+
+def main():
+    global _verbose
+
+    parser = argparse.ArgumentParser(
+        prog="fuly-harness",
+        description="岗位级 Harness 模板定位工具（支持 Claude Code 和 Codex 桌面端）",
+    )
+    parser.add_argument("role", nargs="?", help="岗位名称（如 back-end-engineer），或使用 list/update")
+    parser.add_argument("--path", help="目标项目路径（默认当前目录）")
+    parser.add_argument("--platform", choices=["claude-code", "codex"], default="claude-code",
+                        help="目标平台：claude-code（默认）或 codex")
+    parser.add_argument("-v", "--verbose", action="store_true", help="输出详细日志")
+
+    args = parser.parse_args()
+    _verbose = getattr(args, "verbose", False)
+
+    if args.role == "list":
+        do_list()
+    elif args.role == "update":
+        do_update()
+    elif args.role:
+        do_init(args.role, path=args.path, platform=args.platform)
+    else:
+        parser.print_help()
+
+
+if __name__ == "__main__":
+    main()
